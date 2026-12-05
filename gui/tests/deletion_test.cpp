@@ -185,6 +185,28 @@ TEST_CASE("an explicit mark counts for every pass", "[deletion]") {
         std::vector<std::string>{"blur", "plain"});
 }
 
+TEST_CASE("a group with no keeper loses none of its photos to the duplicate step", "[deletion]") {
+  scene s;
+  using ids = std::vector<std::string>;
+  auto const plan = deletion_intent{}.with_no_keeper(1);
+  CHECK(plan.user_keeper_of(1) == "");
+  CHECK(deleted_image_ids(plan, s.ids, s.flags) == ids{"blur", "junk", "vid"});
+  CHECK(deletion_reasons("a", plan, s.flags).empty());
+  // An explicit mark still deletes a photo of the group.
+  CHECK(deleted_image_ids(plan.with_marked("c"), s.ids, s.flags) ==
+        ids{"c", "blur", "junk", "vid"});
+}
+
+TEST_CASE("a group goes back to the suggested keeper", "[deletion]") {
+  scene s;
+  using ids = std::vector<std::string>;
+  auto const chosen = deletion_intent{}.with_keeper(1, "a");
+  CHECK(deleted_image_ids(chosen, s.ids, s.flags) == ids{"b", "c", "blur", "junk", "vid"});
+  auto const suggested = chosen.with_no_keeper(1).with_suggested_keeper(1);
+  CHECK_FALSE(suggested.user_keeper_of(1).has_value());
+  CHECK(deleted_image_ids(suggested, s.ids, s.flags) == ids{"a", "c", "blur", "junk", "vid"});
+}
+
 TEST_CASE("the keep list is the scan order without the deleted photos", "[deletion]") {
   CHECK(keep_ids({"a", "b", "c", "d"}, {"b", "d"}) == std::vector<std::string>{"a", "c"});
   CHECK(keep_ids({"a", "b"}, {}) == std::vector<std::string>{"a", "b"});

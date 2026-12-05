@@ -66,6 +66,8 @@ auto wizard_controller::clear_results() -> void {
   intent_ = {};
   deleted_ids_.clear();
   video_total_ = 0;
+  trash_running_ = false;
+  trashed_count_ = 0;
   batch_mode_ = false;
   batches_.clear();
   selected_batch_.reset();
@@ -307,6 +309,7 @@ auto wizard_controller::apply_session_results(GetSessionResultsResponse results)
     flags_.video.insert_or_assign(std::move(id), std::move(info));
   }
   video_total_ = static_cast<int>(results.video_total());
+  trashed_count_ = static_cast<int>(results.trashed_count());
   for (auto const &entry : results.decisions()) {
     if (entry.decision() == DELETE) {
       intent_.explicit_deleted.insert(entry.image_id());

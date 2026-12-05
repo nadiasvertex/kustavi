@@ -29,6 +29,19 @@ auto trips_plan::reset_edits() -> void {
   next_user_trip_id_ = first_user_trip_id;
 }
 
+auto trips_plan::forget_images(std::unordered_set<std::string> const &image_ids) -> void {
+  auto const gone = [&](std::string const &id) { return image_ids.contains(id); };
+  for (auto *trips : {&clustering_, &user_trips_}) {
+    for (auto &trip : *trips) {
+      std::erase_if(trip.member_ids, gone);
+      for (auto &leg : trip.legs) {
+        std::erase_if(leg.member_ids, gone);
+      }
+    }
+  }
+  std::erase_if(membership_, [&](auto const &entry) { return gone(entry.first); });
+}
+
 auto trips_plan::all_trips() const -> std::vector<trip_info const *> {
   std::vector<trip_info const *> trips;
   for (auto const &t : clustering_) {

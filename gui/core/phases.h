@@ -175,6 +175,8 @@ struct wizard_done {
   std::uint32_t already_present_count = 0;
   std::string destination;
   std::vector<std::string> errors;
+  // Photos this session moved to the Trash before the copy.
+  int trashed_count = 0;
 };
 
 // A call ended in an error. `step_index` is where the user was, for the step indicator.

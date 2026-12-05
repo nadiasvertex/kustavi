@@ -13,6 +13,7 @@
 #include <filesystem>
 #include <functional>
 #include <mutex>
+#include <optional>
 #include <random>
 #include <thread>
 #include <vector>
@@ -445,6 +446,86 @@ TEST_CASE("a saved session resumes with its decisions and step",
   CHECK_FALSE(results.junk_done());
   CHECK_FALSE(results.video_done());
   CHECK(results.trip_edits() == R"({"v":1,"membership":{"a":1}})");
+}
+
+TEST_CASE("saved keeper choices keep an empty keeper and can be cleared",
+          "[engine][resume]") {
+  scanned_session fixture;
+  REQUIRE(fixture.quality().result.ok());
+
+  SaveSessionStateRequest save;
+  save.set_replace_decisions(true);
+  (*save.mutable_group_keepers())[3] = "";
+  (*save.mutable_group_keepers())[4] = "b.jpg";
+  SaveSessionStateResponse saved;
+  REQUIRE(fixture.session.save_session_state(&save, &saved).ok());
+  auto const kept = fixture.results();
+  REQUIRE(kept.group_keepers().size() == 2);
+  CHECK(kept.group_keepers().at(3).empty());
+  CHECK(kept.group_keepers().at(4) == "b.jpg");
+
+  SaveSessionStateRequest clear;
+  clear.set_replace_decisions(true);
+  REQUIRE(fixture.session.save_session_state(&clear, &saved).ok());
+  CHECK(fixture.results().group_keepers().empty());
+}
+
+TEST_CASE("trashed photos leave the folder and the session, and a refusal "
+          "leaves the file",
+          "[engine][trash]") {
+  scanned_session fixture;
+  REQUIRE(fixture.ids.size() >= 2);
+  // A stand-in Trash: a folder beside the photos. The second photo's volume
+  // "has no Trash".
+  auto const trash = fixture.root / "trash";
+  fs::create_directories(trash);
+  auto const refused = fixture.photos / fixture.ids[1];
+  fixture.session.set_trash_function(
+      [&](fs::path const &path) -> std::optional<std::string> {
+        if (path == refused) {
+          return "no Trash on this volume";
+        }
+        fs::rename(path, trash / path.filename());
+        return std::nullopt;
+      });
+  REQUIRE(fixture.quality().result.ok());
+
+  TrashImagesRequest request;
+  request.add_image_ids(fixture.ids[0]);
+  request.add_image_ids(fixture.ids[1]);
+  request.add_image_ids("missing.jpg");
+  TrashImagesResponse response;
+  REQUIRE(fixture.session.trash_images(&request, &response).ok());
+  REQUIRE(response.trashed_ids_size() == 1);
+  CHECK(response.trashed_ids(0) == fixture.ids[0]);
+  CHECK(response.trashed_bytes() > 0);
+  REQUIRE(response.failures_size() == 2);
+  CHECK(response.failures(0).image_id() == fixture.ids[1]);
+  CHECK(response.failures(0).message() == "no Trash on this volume");
+  CHECK(response.failures(1).image_id() == "missing.jpg");
+
+  CHECK_FALSE(fs::exists(fixture.photos / fixture.ids[0]));
+  CHECK(fs::exists(trash / fs::path(fixture.ids[0]).filename()));
+  CHECK(fs::exists(refused));
+  CHECK(fixture.results().trashed_count() == 1);
+
+  // A resume no longer lists the trashed photo.
+  ScanFolderRequest resume;
+  resume.set_folder(fixture.photos.string());
+  resume.set_recursive(true);
+  resume.set_resume(true);
+  auto const rescan = run_stream<ScanEvent>([&](auto *context, auto *writer) {
+    return fixture.session.scan_folder(context, &resume, writer);
+  });
+  REQUIRE(rescan.result.ok());
+  std::vector<std::string> replayed;
+  for (auto const &event : rescan.events) {
+    if (event.has_image()) {
+      replayed.push_back(event.image().id());
+    }
+  }
+  CHECK(replayed.size() == fixture.ids.size() - 1);
+  CHECK(std::ranges::find(replayed, fixture.ids[0]) == replayed.end());
 }
 
 TEST_CASE("a pass scoped to a batch looks at that batch and records it",

@@ -37,7 +37,20 @@ endfunction()
 # Everything that the back end does, as a library. The GUI links it and calls it directly.
 file(GLOB_RECURSE ENGINE_SOURCES CONFIGURE_DEPENDS src/*.cpp)
 
+if(APPLE)
+  # The Trash goes through NSFileManager.
+  list(APPEND ENGINE_SOURCES src/pass/trash_apple.mm)
+endif()
+
 add_library(kustavi_engine STATIC ${ENGINE_SOURCES})
+if(APPLE)
+  set_source_files_properties(src/pass/trash_apple.mm PROPERTIES
+    COMPILE_OPTIONS "-fobjc-arc" SKIP_PRECOMPILE_HEADERS ON)
+  target_link_libraries(kustavi_engine PRIVATE "-framework Foundation")
+elseif(WIN32)
+  # The Recycle Bin goes through the shell's IFileOperation.
+  target_link_libraries(kustavi_engine PRIVATE shell32 ole32)
+endif()
 target_include_directories(kustavi_engine PUBLIC ${BACKEND_DIR}/include)
 target_link_libraries(kustavi_engine
   PUBLIC kustavi::proto sqlite3_kustavi stdexec_kustavi

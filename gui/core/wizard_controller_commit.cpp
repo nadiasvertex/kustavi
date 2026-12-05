@@ -239,7 +239,7 @@ auto wizard_controller::on_commit_done() -> void {
     return;
   }
   set_phase(wizard_done{commit_copied_, commit_skipped_, commit_already_present_,
-                        committed_destination_, commit_errors_});
+                        committed_destination_, commit_errors_, trashed_count_});
 }
 
 } // namespace kustavi::gui

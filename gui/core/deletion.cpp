@@ -72,10 +72,25 @@ auto deletion_intent::with_mark_all(std::vector<std::string> const &ids) const -
   return {without_any(explicit_kept, deleted), deleted, group_keepers};
 }
 
+auto deletion_intent::with_unmarked_all(std::vector<std::string> const &ids) const
+    -> deletion_intent {
+  return {explicit_kept, without_any(explicit_deleted, {ids.begin(), ids.end()}), group_keepers};
+}
+
 auto deletion_intent::with_keeper(std::uint32_t group_id, std::string keeper_id) const
     -> deletion_intent {
   auto keepers = group_keepers;
   keepers[group_id] = std::move(keeper_id);
+  return {explicit_kept, explicit_deleted, std::move(keepers)};
+}
+
+auto deletion_intent::with_no_keeper(std::uint32_t group_id) const -> deletion_intent {
+  return with_keeper(group_id, {});
+}
+
+auto deletion_intent::with_suggested_keeper(std::uint32_t group_id) const -> deletion_intent {
+  auto keepers = group_keepers;
+  keepers.erase(group_id);
   return {explicit_kept, explicit_deleted, std::move(keepers)};
 }
 

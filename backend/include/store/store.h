@@ -67,6 +67,13 @@ auto update_image_metadata(database &db,
 auto get_quality_scores(database &db)
     -> std::unordered_map<std::string, double>;
 
+/** The session value that counts the photos moved to the Trash. */
+inline constexpr std::string_view trashed_count_key = "trashed_count";
+
+/** Takes images out of the session, with every pass result and decision
+ * about them (one transaction). */
+auto remove_images(database &db, const std::vector<std::string> &ids) -> void;
+
 /** Clear all of the data from the database. */
 auto reset_session(database &db) -> void;
 

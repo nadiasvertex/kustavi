@@ -11,8 +11,16 @@
 #include <cstdint>
 #include <memory>
 #include <string>
+#include <string_view>
 
 namespace kustavi::gui {
+
+// What the system calls the place deleted files go to.
+#if defined(_WIN32)
+inline constexpr std::string_view trash_name = "Recycle Bin";
+#else
+inline constexpr std::string_view trash_name = "Trash";
+#endif
 
 // What the screens ask of the application beyond the wizard itself.
 struct shell_services {
@@ -29,6 +37,9 @@ struct shell_services {
   // The vision model download's cancel and retry buttons.
   std::function<void()> cancel_download;
   std::function<void()> retry_download;
+  // Asks whether to move the open batch's marked photos to the Trash, and moves them. The shell
+  // provides it.
+  std::function<void()> confirm_trash;
 };
 
 // The step indicator at the top: one entry per stage, with the finished ones marked and the current

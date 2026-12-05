@@ -280,6 +280,24 @@ auto get_user_decisions(database &db) -> std::vector<user_decision_row> {
   return rows;
 }
 
+auto remove_images(database &db, const std::vector<std::string> &ids) -> void {
+  db.begin_transaction();
+  try {
+    // The flag, group and decision rows go with their image (ON DELETE
+    // CASCADE).
+    auto stmt = db.prepare("DELETE FROM images WHERE id = ?;");
+    for (const auto &id : ids) {
+      stmt.bind_text(1, id);
+      stmt.step();
+      stmt.reset();
+    }
+    db.commit_transaction();
+  } catch (...) {
+    db.rollback_transaction();
+    throw;
+  }
+}
+
 auto replace_user_decisions(database &db,
                             const std::vector<user_decision_row> &rows)
     -> void {

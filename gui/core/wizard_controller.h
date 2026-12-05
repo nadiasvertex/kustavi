@@ -40,6 +40,16 @@ struct session_tunables {
 //
 // This part covers the start of the flow: choosing a folder, scanning it, resuming a saved
 // session, confirming the result, and failing.
+// What a move to the Trash did.
+struct trash_outcome {
+  int moved = 0;
+  std::uint64_t bytes = 0;
+  // "<photo>: <why>", for photos that stayed and related files that did not move.
+  std::vector<std::string> failures;
+  // Set when the call itself failed, and nothing is known to have moved.
+  std::optional<std::string> error;
+};
+
 class wizard_controller {
 public:
   wizard_controller(ui_queue &queue, background_executor executor);
@@ -167,9 +177,36 @@ public:
   auto keep_image(std::string const &id) -> void;
   auto mark_image(std::string const &id) -> void;
   auto set_group_keeper(std::uint32_t group_id, std::string keeper_id) -> void;
+  // A tap on a duplicate: the group's keeper becomes the group's keeper no longer, so the group
+  // has none, and any other photo becomes the keeper.
+  auto tap_group_member(std::uint32_t group_id, std::string const &image_id) -> void;
+  // The group's buttons. Keep all leaves the group without a keeper and takes back the marks on
+  // its photos; mark all marks every photo; use suggestion forgets the keeper choice and the
+  // marks on its photos.
+  auto keep_group(std::uint32_t group_id) -> void;
+  auto mark_group(std::uint32_t group_id) -> void;
+  auto use_suggested_keeper(std::uint32_t group_id) -> void;
+  // The group's keeper: the user's choice, else the suggestion. Empty when the group has none.
+  [[nodiscard]] auto keeper_of(similar_group_info const &group) const -> std::string;
   // Every photo that `step` flagged in the review scope.
   auto keep_all_flagged(deletion_step step) -> void;
   auto mark_all_flagged(deletion_step step) -> void;
+
+  // ---- Moving marked photos to the Trash ----
+
+  // The photos marked for deletion in the open batch, in scan order: what the review's
+  // [Move marked to Trash…] would move.
+  [[nodiscard]] auto trashable_ids() const -> std::vector<std::string>;
+  [[nodiscard]] auto trashable_bytes() const -> std::uint64_t;
+  // Moves `trashable_ids` to the Trash. The photos that moved leave the session, the batches
+  // and the trips; the outcome goes to the handler.
+  auto trash_marked() -> void;
+  [[nodiscard]] auto trash_running() const -> bool { return trash_running_; }
+  auto set_on_trash_done(std::function<void(trash_outcome const &)> handler) -> void {
+    on_trash_done_ = std::move(handler);
+  }
+  // Photos moved to the Trash in this session.
+  [[nodiscard]] auto trashed_count() const -> int { return trashed_count_; }
 
   // ---- The final review and the commit ----
 
@@ -258,6 +295,8 @@ private:
   auto on_commit_event(CommitEvent const &event) -> void;
   auto on_commit_done() -> void;
   [[nodiscard]] auto flagged_in_scope(deletion_step step) const -> std::vector<std::string>;
+  // Takes photos that left the folder out of every list, flag and choice.
+  auto forget_images(std::unordered_set<std::string> const &gone) -> void;
 
   // Handlers for a stream that run on the UI thread and belong to the current operation.
   template <class Event>
@@ -352,6 +391,9 @@ private:
   std::uint32_t commit_already_present_ = 0;
   std::vector<std::string> commit_errors_;
   std::function<void()> cancel_model_download_;
+  bool trash_running_ = false;
+  int trashed_count_ = 0;
+  std::function<void(trash_outcome const &)> on_trash_done_;
   std::function<time_ms()> clock_;
   stream_subscription pass_;
 };

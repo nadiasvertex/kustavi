@@ -415,12 +415,33 @@ auto similar_review_screen::build() -> std::unique_ptr<basalt::widget> {
   grid_ = std::make_unique<image_grid>(std::move(sections), loader_, cache_);
   grid_->set_header_factory([this](std::size_t section) -> std::unique_ptr<basalt::widget> {
     auto bar = ui::row(8);
-    bar->set_padding(basalt::length_insets::symmetric(basalt::fixed(8), basalt::fixed(4)));
-    if (section < groups_.size()) {
-      bar->add_child(ui::text(std::format("Group {} · {} photos", groups_[section].id + 1,
-                                          groups_[section].member_ids.size()),
-                              text_role::body_strong, text_tone::subdued));
+    bar->set_padding(basalt::length_insets::symmetric(basalt::fixed(8), basalt::fixed(2)));
+    if (section >= groups_.size()) {
+      return bar;
     }
+    auto const &group = groups_[section];
+    auto const keeper = controller_.keeper_of(group);
+    auto const marked = std::ranges::count_if(group.member_ids, [this](std::string const &id) {
+      return controller_.is_marked(id, deletion_step::similar);
+    });
+    auto title = std::format("Group {} · {} photos", group.id + 1, group.member_ids.size());
+    if (keeper.empty() && marked == 0) {
+      title += " · keeping all";
+    } else if (marked > 0 && static_cast<std::size_t>(marked) == group.member_ids.size()) {
+      title += " · deleting all";
+    }
+    ui::fill(*bar, ui::text(std::move(title), text_role::body_strong, text_tone::subdued));
+    auto const id = group.id;
+    if (controller_.intent().user_keeper_of(id) ||
+        std::ranges::any_of(group.member_ids, [this](std::string const &member) {
+          return controller_.intent().is_explicitly_deleted(member);
+        })) {
+      bar->add_child(ui::make_button(
+          "Use suggestion", [this, id] { controller_.use_suggested_keeper(id); },
+          button_variant::tertiary));
+    }
+    bar->add_child(ui::make_button("Keep all", [this, id] { controller_.keep_group(id); }));
+    bar->add_child(ui::make_button("Delete all", [this, id] { controller_.mark_group(id); }));
     return bar;
   });
   grid_->set_cell_decorator([this, groups](basalt::image_tile &tile, image_info const &image) {
@@ -429,16 +450,17 @@ auto similar_review_screen::build() -> std::unique_ptr<basalt::widget> {
       return;
     }
     auto const &group = groups_[found->second];
-    auto const chosen = controller_.intent().user_keeper_of(group.id);
-    auto const keeper = chosen.value_or(group.recommended_keep_id);
+    auto const chosen = controller_.intent().user_keeper_of(group.id).has_value();
+    auto const keeper = controller_.keeper_of(group);
+    auto const marked = controller_.is_marked(image.id, deletion_step::similar);
     std::vector<std::string> labels;
-    if (image.id == keeper) {
+    if (!keeper.empty() && image.id == keeper && !marked) {
       labels.emplace_back(chosen ? "keeper" : "suggested");
     }
-    if (controller_.is_marked(image.id, deletion_step::similar)) {
+    if (marked) {
       labels.emplace_back("delete");
     }
-    tile.set_selected(image.id == keeper);
+    tile.set_selected(!keeper.empty() && image.id == keeper && !marked);
     tile.set_badge(basalt::tile_corner::top_left, make_badges(labels));
   });
   if (open_detail_) {
@@ -446,7 +468,7 @@ auto similar_review_screen::build() -> std::unique_ptr<basalt::widget> {
   }
   grid_->set_on_activate([this, groups](image_info const &image) {
     if (auto const found = groups->find(image.id); found != groups->end()) {
-      controller_.set_group_keeper(groups_[found->second].id, image.id);
+      controller_.tap_group_member(groups_[found->second].id, image.id);
     }
   });
   auto &view = ui::fill(*screen, grid_->make_widget());
