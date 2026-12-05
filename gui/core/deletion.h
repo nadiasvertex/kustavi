@@ -20,7 +20,8 @@ struct deletion_intent {
   std::set<std::string> explicit_kept;
   // Photos the user marked for deletion.
   std::set<std::string> explicit_deleted;
-  // Group id to the keeper the user chose. A group without an entry uses the recommendation.
+  // Group id to the keeper the user chose. A group without an entry uses the recommendation, and
+  // an empty keeper means the group has none: the duplicate step deletes none of its photos.
   std::map<std::uint32_t, std::string> group_keepers;
 
   [[nodiscard]] auto is_explicitly_kept(std::string const &id) const -> bool {
@@ -29,7 +30,7 @@ struct deletion_intent {
   [[nodiscard]] auto is_explicitly_deleted(std::string const &id) const -> bool {
     return explicit_deleted.contains(id);
   }
-  // The keeper that the user chose for a group, if any.
+  // The keeper that the user chose for a group, if any. Empty when the user chose none.
   [[nodiscard]] auto user_keeper_of(std::uint32_t group_id) const -> std::optional<std::string>;
 
   // Marks a photo that is not marked, and keeps one that is.
@@ -39,8 +40,15 @@ struct deletion_intent {
   // The last call wins for a photo named in both an earlier and a later call.
   [[nodiscard]] auto with_keep_all(std::vector<std::string> const &ids) const -> deletion_intent;
   [[nodiscard]] auto with_mark_all(std::vector<std::string> const &ids) const -> deletion_intent;
+  // Takes back the user's marks on the photos, so the step defaults decide them again.
+  [[nodiscard]] auto with_unmarked_all(std::vector<std::string> const &ids) const
+      -> deletion_intent;
   [[nodiscard]] auto with_keeper(std::uint32_t group_id, std::string keeper_id) const
       -> deletion_intent;
+  // The group has no keeper, so the duplicate step deletes none of its photos.
+  [[nodiscard]] auto with_no_keeper(std::uint32_t group_id) const -> deletion_intent;
+  // The group goes back to the recommended keeper.
+  [[nodiscard]] auto with_suggested_keeper(std::uint32_t group_id) const -> deletion_intent;
 };
 
 // The pass whose default applies beneath the user's choices.

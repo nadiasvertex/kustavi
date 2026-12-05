@@ -77,6 +77,19 @@ auto fake_kustavi_client::estimate_commit(CommitRequest request)
   return unary_result(estimate_response);
 }
 
+auto fake_kustavi_client::trash_images(TrashImagesRequest request)
+    -> call_result<TrashImagesResponse> {
+  last_trash_request = request;
+  if (trash_response) {
+    return unary_result(*trash_response);
+  }
+  TrashImagesResponse moved;
+  for (auto const &id : request.image_ids()) {
+    moved.add_trashed_ids(id);
+  }
+  return unary_result(moved);
+}
+
 auto fake_kustavi_client::scan_folder(ScanFolderRequest request,
                                       stream_handlers<ScanEvent> handlers) -> stream_subscription {
   last_scan_request = std::move(request);

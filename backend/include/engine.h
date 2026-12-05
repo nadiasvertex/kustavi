@@ -5,6 +5,7 @@
 #include "pass/downscaler.h"
 #include "pass/quality.h"
 #include "pass/repair.h"
+#include "pass/trash.h"
 #include "pass/trips.h"
 #include "store/database.h"
 #include "store/store.h"
@@ -304,6 +305,17 @@ public:
   auto estimate_commit(const CommitRequest *request,
                        EstimateCommitResponse *response) -> status;
 
+  /** Moves photos to the system Trash with their related files, and takes
+   * them out of the session. A file whose volume has no Trash stays, and is
+   * reported. Refused while a pass runs. */
+  auto trash_images(const TrashImagesRequest *request,
+                    TrashImagesResponse *response) -> status;
+  /** Replaces how `trash_images` moves a file, so a test does not fill the
+   * user's Trash. */
+  auto set_trash_function(trash_function trash) -> void {
+    trash_ = std::move(trash);
+  }
+
   auto scan_folder(request_context *context, const ScanFolderRequest *request,
                    event_writer<ScanEvent> *writer) -> status;
   auto run_quality_pass(request_context *context,
@@ -360,6 +372,7 @@ private:
   std::filesystem::path session_folder_;
   database session_db_;
   std::atomic<bool> pass_active_{false};
+  trash_function trash_ = move_to_trash;
 
   // Serializes EnsureModel (which is exempt from the single-pass lock and may
   // run alongside ingestion). `model_ready_` caches a verified on-disk model

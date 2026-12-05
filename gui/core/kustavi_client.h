@@ -78,6 +78,9 @@ public:
       -> call_result<PreviewQualityThresholdsResponse> = 0;
   [[nodiscard]] virtual auto estimate_commit(CommitRequest request)
       -> call_result<EstimateCommitResponse> = 0;
+  // Moves photos to the system Trash and takes them out of the session.
+  [[nodiscard]] virtual auto trash_images(TrashImagesRequest request)
+      -> call_result<TrashImagesResponse> = 0;
 
   [[nodiscard]] virtual auto scan_folder(ScanFolderRequest request,
                                          stream_handlers<ScanEvent> handlers)

@@ -383,6 +383,50 @@ TEST_CASE("a duplicate group's keeper can be chosen, and the other members are m
   CHECK(h.client->saved_session_states.back().group_keepers().at(0) == "b.jpg");
 }
 
+TEST_CASE("a duplicate group's keeper can be unset, and the group's buttons decide it",
+          "[batches][deletion]") {
+  harness h;
+  reach_menu(h);
+  h.client->similar_events = {similar_group(0, {"a.jpg", "b.jpg", "c.jpg"})};
+  h.controller.select_batch("Rome");
+  h.controller.start_batch_pass(wizard_step::duplicates);
+  h.settle();
+  REQUIRE(h.in<wizard_similar_review>());
+  auto const marked = [&](std::string const &id) {
+    return h.controller.is_marked(id, deletion_step::similar);
+  };
+  // A tap on the suggested keeper leaves the group with none, and nothing is marked.
+  h.controller.tap_group_member(0, "a.jpg");
+  CHECK(h.controller.intent().user_keeper_of(0) == "");
+  CHECK_FALSE(marked("b.jpg"));
+  CHECK_FALSE(marked("c.jpg"));
+  CHECK(h.get<wizard_similar_review>().marked_count == 0);
+  CHECK(h.client->saved_session_states.back().group_keepers().at(0).empty());
+  // A tap on another photo makes it the keeper, and a second tap unsets it again.
+  h.controller.tap_group_member(0, "b.jpg");
+  CHECK(marked("a.jpg"));
+  CHECK_FALSE(marked("b.jpg"));
+  h.controller.tap_group_member(0, "b.jpg");
+  CHECK_FALSE(marked("a.jpg"));
+
+  h.controller.mark_group(0);
+  CHECK(marked("a.jpg"));
+  CHECK(marked("b.jpg"));
+  CHECK(marked("c.jpg"));
+  h.controller.keep_group(0);
+  CHECK_FALSE(marked("a.jpg"));
+  CHECK_FALSE(marked("b.jpg"));
+  CHECK_FALSE(marked("c.jpg"));
+
+  h.controller.mark_group(0);
+  h.controller.use_suggested_keeper(0);
+  CHECK_FALSE(h.controller.intent().user_keeper_of(0).has_value());
+  CHECK_FALSE(marked("a.jpg"));
+  CHECK(marked("b.jpg"));
+  CHECK(marked("c.jpg"));
+  CHECK(h.client->saved_session_states.back().group_keepers().empty());
+}
+
 TEST_CASE("marked photos leave their trips and are explained", "[batches][deletion]") {
   harness h;
   reach_menu(h);
@@ -523,4 +567,86 @@ TEST_CASE("a resumed session restores the flags, the choices and the finished pa
   // The restore did not write the decisions back.
   CHECK(std::ranges::none_of(h.client->saved_session_states,
                              [](auto const &saved) { return saved.replace_decisions(); }));
+}
+
+TEST_CASE("the marked photos of a batch move to the Trash and leave the session",
+          "[batches][trash]") {
+  harness h;
+  reach_menu(h);
+  h.client->quality_events = {quality_flag("a.jpg"), quality_flag("c.jpg")};
+  h.client->similar_events = {similar_group(0, {"a.jpg", "b.jpg"})};
+  h.controller.select_batch("Rome");
+  h.controller.start_batch_pass(wizard_step::quality);
+  h.settle();
+  REQUIRE(h.in<wizard_quality_review>());
+  // Only the open batch counts: c.jpg is flagged in another batch.
+  CHECK(h.controller.trashable_ids() == std::vector<std::string>{"a.jpg"});
+  std::optional<trash_outcome> outcome;
+  h.controller.set_on_trash_done([&](trash_outcome const &done) { outcome = done; });
+  h.controller.trash_marked();
+  h.settle();
+
+  REQUIRE(h.client->last_trash_request.has_value());
+  CHECK(scope_of(h.client->last_trash_request->image_ids()) ==
+        std::vector<std::string>{"a.jpg"});
+  REQUIRE(outcome.has_value());
+  CHECK(outcome->moved == 1);
+  CHECK(outcome->failures.empty());
+  CHECK_FALSE(h.controller.trash_running());
+  CHECK(h.controller.trashed_count() == 1);
+  CHECK(h.controller.image("a.jpg") == nullptr);
+  CHECK(h.controller.trashable_ids().empty());
+  CHECK(h.get<wizard_quality_review>().flagged_count == 0);
+  CHECK(h.get<wizard_quality_review>().total_images == 1);
+
+  h.controller.close_batch_review();
+  REQUIRE(h.in<wizard_batch_menu>());
+  CHECK(h.get<wizard_batch_menu>().total_images == 3);
+  // The photo flagged in another batch is still marked.
+  CHECK(h.get<wizard_batch_menu>().marked_count == 1);
+}
+
+TEST_CASE("a photo the Trash refused stays marked in its batch", "[batches][trash]") {
+  harness h;
+  reach_menu(h);
+  h.client->quality_events = {quality_flag("a.jpg"), quality_flag("b.jpg")};
+  h.controller.select_batch("Rome");
+  h.controller.start_batch_pass(wizard_step::quality);
+  h.settle();
+  kustavi::TrashImagesResponse response;
+  response.add_trashed_ids("a.jpg");
+  auto *failure = response.add_failures();
+  failure->set_image_id("b.jpg");
+  failure->set_message("no Trash on this volume");
+  h.client->trash_response = response;
+  std::optional<trash_outcome> outcome;
+  h.controller.set_on_trash_done([&](trash_outcome const &done) { outcome = done; });
+  h.controller.trash_marked();
+  h.settle();
+
+  REQUIRE(outcome.has_value());
+  CHECK(outcome->moved == 1);
+  CHECK(outcome->failures == std::vector<std::string>{"b.jpg: no Trash on this volume"});
+  CHECK(h.controller.trashable_ids() == std::vector<std::string>{"b.jpg"});
+}
+
+TEST_CASE("a duplicate group that loses its suggested keeper suggests another",
+          "[batches][trash]") {
+  harness h;
+  reach_menu(h);
+  h.client->similar_events = {similar_group(0, {"a.jpg", "b.jpg"})};
+  h.controller.select_batch("Rome");
+  h.controller.start_batch_pass(wizard_step::duplicates);
+  h.settle();
+  // The user marks the suggested keeper too, so both photos move.
+  h.controller.mark_image("a.jpg");
+  CHECK(h.controller.trashable_ids() == std::vector<std::string>{"a.jpg", "b.jpg"});
+  kustavi::TrashImagesResponse response;
+  response.add_trashed_ids("a.jpg");
+  h.client->trash_response = response;
+  h.controller.trash_marked();
+  h.settle();
+  // A group of one is no group.
+  CHECK(h.controller.review_similar_groups().empty());
+  CHECK_FALSE(h.controller.is_marked("b.jpg", deletion_step::similar));
 }

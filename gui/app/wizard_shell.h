@@ -54,6 +54,11 @@ public:
   auto close_detail() -> void;
   [[nodiscard]] auto detail() -> detail_view * { return detail_.get(); }
 
+  // Asks before moving the open batch's marked photos to the Trash.
+  auto confirm_trash() -> void;
+  // The dialog that `confirm_trash` shows, while it is up.
+  [[nodiscard]] auto trash_dialog() -> basalt::dialog *;
+
 
   [[nodiscard]] auto overlays() -> basalt::overlay_host & { return *host_; }
   [[nodiscard]] auto services() -> shell_services & { return services_; }
@@ -65,6 +70,8 @@ private:
   auto build_body() -> std::unique_ptr<basalt::widget>;
   auto flagged_review(deletion_step step, std::string header) -> std::unique_ptr<basalt::widget>;
   [[nodiscard]] auto detail_info_for(image_info const &image) const -> detail_info;
+  auto show_trash_outcome(trash_outcome const &outcome) -> void;
+  auto show_message_dialog(std::string title, std::string message) -> void;
 
   basalt::widget_tree &tree_;
   wizard_controller &controller_;
@@ -96,6 +103,8 @@ private:
   std::unique_ptr<detail_view> detail_;
   std::unique_ptr<detail_view> retired_detail_;
   std::optional<basalt::widget_id> detail_overlay_;
+  std::optional<basalt::widget_id> trash_dialog_;
+  basalt::dialog *trash_dialog_widget_ = nullptr;
   bool was_trips_review_ = false;
   bool dirty_ = true;
 };

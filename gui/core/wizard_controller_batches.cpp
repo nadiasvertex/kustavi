@@ -743,6 +743,48 @@ auto wizard_controller::set_group_keeper(std::uint32_t group_id, std::string kee
   deletion_changed();
 }
 
+auto wizard_controller::keeper_of(similar_group_info const &group) const -> std::string {
+  return intent_.user_keeper_of(group.id).value_or(group.recommended_keep_id);
+}
+
+auto wizard_controller::tap_group_member(std::uint32_t group_id, std::string const &image_id)
+    -> void {
+  auto const group = std::ranges::find(flags_.similar_groups, group_id, &similar_group_info::id);
+  if (group != flags_.similar_groups.end() && keeper_of(*group) == image_id) {
+    intent_ = intent_.with_no_keeper(group_id);
+  } else {
+    intent_ = intent_.with_keeper(group_id, image_id);
+  }
+  deletion_changed();
+}
+
+auto wizard_controller::keep_group(std::uint32_t group_id) -> void {
+  auto const group = std::ranges::find(flags_.similar_groups, group_id, &similar_group_info::id);
+  if (group == flags_.similar_groups.end()) {
+    return;
+  }
+  intent_ = intent_.with_no_keeper(group_id).with_unmarked_all(group->member_ids);
+  deletion_changed();
+}
+
+auto wizard_controller::mark_group(std::uint32_t group_id) -> void {
+  auto const group = std::ranges::find(flags_.similar_groups, group_id, &similar_group_info::id);
+  if (group == flags_.similar_groups.end()) {
+    return;
+  }
+  intent_ = intent_.with_mark_all(group->member_ids);
+  deletion_changed();
+}
+
+auto wizard_controller::use_suggested_keeper(std::uint32_t group_id) -> void {
+  auto const group = std::ranges::find(flags_.similar_groups, group_id, &similar_group_info::id);
+  intent_ = intent_.with_suggested_keeper(group_id);
+  if (group != flags_.similar_groups.end()) {
+    intent_ = intent_.with_unmarked_all(group->member_ids);
+  }
+  deletion_changed();
+}
+
 auto wizard_controller::flagged_in_scope(deletion_step step) const -> std::vector<std::string> {
   std::vector<std::string> ids;
   auto const scope = review_scope();
@@ -780,6 +822,129 @@ auto wizard_controller::keep_all_flagged(deletion_step step) -> void {
 
 auto wizard_controller::mark_all_flagged(deletion_step step) -> void {
   intent_ = intent_.with_mark_all(flagged_in_scope(step));
+  deletion_changed();
+}
+
+// ---- Trash ----
+
+auto wizard_controller::trashable_ids() const -> std::vector<std::string> {
+  auto const scope = review_scope();
+  if (!scope) {
+    return {};
+  }
+  std::vector<std::string> ids;
+  for (auto const &id : ordered_ids_) {
+    if (scope->contains(id) && deleted_ids_.contains(id)) {
+      ids.push_back(id);
+    }
+  }
+  return ids;
+}
+
+auto wizard_controller::trashable_bytes() const -> std::uint64_t {
+  std::uint64_t bytes = 0;
+  for (auto const &id : trashable_ids()) {
+    if (auto const found = images_.find(id); found != images_.end()) {
+      bytes += found->second.size_bytes;
+    }
+  }
+  return bytes;
+}
+
+auto wizard_controller::trash_marked() -> void {
+  auto ids = trashable_ids();
+  if (ids.empty() || trash_running_ || !client_) {
+    return;
+  }
+  TrashImagesRequest request;
+  for (auto &id : ids) {
+    request.add_image_ids(std::move(id));
+  }
+  trash_running_ = true;
+  // The footer shows the move in progress.
+  ++revision_;
+  notify();
+  executor_([this, poster = scope_.get_poster(), generation = scope_.generation(),
+             client = client_, request = std::move(request)]() mutable {
+    auto response = client->trash_images(std::move(request));
+    poster.post(generation, [this, response = std::move(response)]() mutable {
+      trash_running_ = false;
+      ++revision_;
+      trash_outcome outcome;
+      if (!response) {
+        outcome.error = response.error().message;
+      } else {
+        outcome.moved = response->trashed_ids_size();
+        outcome.bytes = response->trashed_bytes();
+        for (auto const &failure : response->failures()) {
+          outcome.failures.push_back(failure.image_id() + ": " + failure.message());
+        }
+        std::unordered_set<std::string> gone{response->trashed_ids().begin(),
+                                             response->trashed_ids().end()};
+        trashed_count_ += outcome.moved;
+        forget_images(gone);
+      }
+      if (on_trash_done_) {
+        on_trash_done_(outcome);
+      }
+      notify();
+    });
+  });
+}
+
+auto wizard_controller::forget_images(std::unordered_set<std::string> const &gone) -> void {
+  if (gone.empty()) {
+    return;
+  }
+  auto const is_gone = [&](std::string const &id) { return gone.contains(id); };
+  for (auto const &id : gone) {
+    if (auto const found = images_.find(id); found != images_.end()) {
+      if (found->second.is_video) {
+        --video_total_;
+      }
+      images_.erase(found);
+    }
+  }
+  std::erase_if(ordered_ids_, is_gone);
+  for (auto &batch : batches_) {
+    std::erase_if(batch.image_ids, is_gone);
+  }
+  std::erase_if(flags_.quality, [&](auto const &entry) { return is_gone(entry.first); });
+  std::erase_if(flags_.junk, [&](auto const &entry) { return is_gone(entry.first); });
+  std::erase_if(flags_.video, [&](auto const &entry) { return is_gone(entry.first); });
+  for (auto &group : flags_.similar_groups) {
+    similar_group_info kept{group.id, {}, group.recommended_keep_id, {}};
+    for (std::size_t i = 0; i < group.member_ids.size(); ++i) {
+      if (!is_gone(group.member_ids[i])) {
+        kept.member_ids.push_back(group.member_ids[i]);
+        if (i < group.member_scores.size()) {
+          kept.member_scores.push_back(group.member_scores[i]);
+        }
+      }
+    }
+    // A suggested keeper that moved hands the suggestion to the best photo left.
+    if (is_gone(kept.recommended_keep_id) && !kept.member_ids.empty()) {
+      auto const best = std::ranges::max_element(kept.member_scores);
+      kept.recommended_keep_id =
+          best == kept.member_scores.end()
+              ? kept.member_ids.front()
+              : kept.member_ids[static_cast<std::size_t>(best - kept.member_scores.begin())];
+    }
+    group = std::move(kept);
+  }
+  // A group of one has nothing left to choose between.
+  std::erase_if(flags_.similar_groups, [](similar_group_info const &group) {
+    return group.member_ids.size() < 2;
+  });
+  std::erase_if(intent_.explicit_kept, is_gone);
+  std::erase_if(intent_.explicit_deleted, is_gone);
+  std::erase_if(intent_.group_keepers, [&](auto const &entry) {
+    auto const group =
+        std::ranges::find(flags_.similar_groups, entry.first, &similar_group_info::id);
+    // A chosen keeper that moved, or a group that is gone, goes back to the suggestion.
+    return group == flags_.similar_groups.end() || is_gone(entry.second);
+  });
+  plan_.forget_images(gone);
   deletion_changed();
 }
 

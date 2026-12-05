@@ -245,10 +245,27 @@ Each pass has its own review, limited to the active batch:
   lists those photos as thumbnails under "Nearby shots"; tapping one opens it.
 - **Junk, Video.** Same keep / delete layout, most confident first; reason
   chips show the classification.
-- **Duplicates.** Group cards: "Group <i> — <M> similar photos", a row of
-  member cells with the suggested keeper pre-selected, [Keep all] and
-  [Delete all] per group.
-Buttons: [Keep all] / [Mark all] (flagged photos in this batch), [Done] (→ S4).
+- **Duplicates.** Group sections: a header "Group <i> · <M> photos" and a
+  row of member cells with the suggested keeper pre-selected. Clicking a photo
+  makes it the keeper; clicking the keeper again unsets it, and the group then
+  has no keeper and loses no photo to this pass. The header says "· keeping
+  all" or "· deleting all" when that is the case, and has [Keep all] (no
+  keeper, and the user's marks on the group's photos are taken back),
+  [Delete all] (every photo marked) and, once the user changed the group,
+  [Use suggestion] (back to the suggested keeper, without the user's marks on
+  the group's photos).
+Buttons: [Keep all] / [Mark all] (flagged photos in this batch; not on the
+duplicates review, whose groups have their own), [Move marked to Trash…]
+(while any photo in the batch is marked, by any pass or by the user),
+[Done] (→ S4).
+[Move marked to Trash…] ("Recycle Bin" on Windows) asks first: a dialog
+names the number of photos and their size, says their related files go too,
+and that they can be put back from the Trash. [Move to Trash] calls
+`TrashImages` with the batch's marked photos; the footer shows "Moving to
+Trash…" and its buttons are disabled meanwhile. The moved photos leave the
+session, the batches, the trips and every pass result. A short message
+reports what moved; when some files stayed, a dialog lists them, and those
+photos stay marked.
 Cell click opens the detail view with the deletion toggle enabled. Marks
 update live inside `DeletionPlan`.
 
@@ -281,7 +298,8 @@ Exit: `CommitComplete` → S13.
 **S13 — Done.**
 UI: "Copied <n> photos to <destination>". If there were skips or errors,
 they are listed. Note: "Your original files were not modified. You can
-safely delete the source folder."
+safely delete the source folder." When the session moved photos to the Trash,
+the note says how many and that the other original files were not modified.
 Buttons: [Start over] (resets the wizard to S0 in the same app session,
 starting a new back-end session) and [Done] (shuts down the back end and
 quits the app).
@@ -390,8 +408,10 @@ When evaluating whether an asset displays a deletion marker badge, the interface
    - Quality pass (S6): Marked for deletion if flagged by back-end metrics.
    - Junk pass (S6): Marked for deletion if flagged by Moondream LLM inference.
    - Duplicates pass (S6): Marked for deletion if the asset is not the designated group keeper.
+     The keeper is the user's choice (`group_keepers`), else the suggested keeper. An empty
+     choice means the group has no keeper, and none of its photos is marked by this pass.
 
-Final resolution parameter computation at S11/S12 happens downstream via the C++ SQLite aggregation layer. The GUI never passes delete instructions directly.
+Final resolution parameter computation at S11/S12 happens downstream via the C++ SQLite aggregation layer. The commit never deletes anything: marked photos are left behind. The one exception is the user's [Move marked to Trash…] on a pass review (S6), which moves files to the system Trash after asking.
 
 ## 9. State Management
 

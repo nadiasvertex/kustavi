@@ -55,6 +55,8 @@ message GetSessionResultsResponse {
   // The user's hand edits to the trips layout, exactly as the GUI saved them
   // (opaque to the back end; empty when there are none).
   string trip_edits = 16;
+  // Photos this session moved to the Trash.
+  uint32 trashed_count = 17;
 }
 
 enum Decision {
@@ -76,7 +78,9 @@ message SaveSessionStateRequest {
   // user_decisions table is replaced to match it.
   optional bool                  replace_decisions  = 4;
   repeated DecisionEntry         decisions          = 5;
-  // Replaces the stored similar-group keeper overrides when non-empty.
+  // Replaces the stored similar-group keeper overrides when non-empty, or
+  // when `replace_decisions` is true (then an empty map clears them). An
+  // empty keeper means the group has no keeper.
   map<uint32, string>            group_keepers      = 6;
   // Replaces the stored trip edits (an opaque GUI-defined string). An empty
   // string clears them.
@@ -84,6 +88,29 @@ message SaveSessionStateRequest {
 }
 
 message SaveSessionStateResponse {}
+
+// --- trash --------------------------------------------------------------
+
+// Moves photos the user marked to the system Trash (the Recycle Bin on
+// Windows), with their related files, and takes them out of the session.
+// A file is never deleted outright: when the volume has no Trash, the move
+// fails and the file stays where it is.
+message TrashImagesRequest {
+  repeated string image_ids = 1;
+}
+
+message TrashFailure {
+  string image_id = 1;
+  string message = 2;  // why the photo stayed, or which related file stayed
+}
+
+message TrashImagesResponse {
+  // Photos now in the Trash and no longer in the session.
+  repeated string trashed_ids = 1;
+  // Photos that stayed, and photos whose related files did not all move.
+  repeated TrashFailure failures = 2;
+  uint64 trashed_bytes = 3;  // size of the moved photos and related files
+}
 
 // --- shared -------------------------------------------------------------
 

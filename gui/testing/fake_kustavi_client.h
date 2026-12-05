@@ -22,6 +22,8 @@ public:
   GetSessionResultsResponse session_results;
   PreviewQualityThresholdsResponse preview_response;
   EstimateCommitResponse estimate_response;
+  // When unset, a trash call moves every photo it names.
+  std::optional<TrashImagesResponse> trash_response;
   std::optional<backend_error> unary_error;
 
   // The events of each stream, and the failure that ends it. A stream with an error ends in
@@ -48,6 +50,7 @@ public:
   std::optional<RunVideoPassRequest> last_video_request;
   std::optional<CommitRequest> last_commit_request;
   std::optional<CommitRequest> last_estimate_request;
+  std::optional<TrashImagesRequest> last_trash_request;
   std::optional<PreviewQualityThresholdsRequest> last_preview_request;
   std::vector<SaveSessionStateRequest> saved_session_states;
   int ensure_model_calls = 0;
@@ -66,6 +69,8 @@ public:
       -> call_result<PreviewQualityThresholdsResponse> override;
   [[nodiscard]] auto estimate_commit(CommitRequest request)
       -> call_result<EstimateCommitResponse> override;
+  [[nodiscard]] auto trash_images(TrashImagesRequest request)
+      -> call_result<TrashImagesResponse> override;
 
   [[nodiscard]] auto scan_folder(ScanFolderRequest request, stream_handlers<ScanEvent> handlers)
       -> stream_subscription override;

@@ -104,6 +104,10 @@ auto engine_client::estimate_commit(CommitRequest request) -> call_result<Estima
   return unary<EstimateCommitResponse>(request, &engine::estimate_commit);
 }
 
+auto engine_client::trash_images(TrashImagesRequest request) -> call_result<TrashImagesResponse> {
+  return unary<TrashImagesResponse>(request, &engine::trash_images);
+}
+
 auto engine_client::scan_folder(ScanFolderRequest request, stream_handlers<ScanEvent> handlers)
     -> stream_subscription {
   return stream<ScanEvent>(std::move(request), std::move(handlers), &engine::scan_folder);

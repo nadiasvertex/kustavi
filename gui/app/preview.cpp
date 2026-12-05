@@ -251,6 +251,7 @@ auto main(int argc, char **argv) -> int {
       controller.start_batch_pass(wizard_step::duplicates);
       settle();
       controller.set_group_keeper(1, "IMG_0024.jpg");
+      controller.keep_group(2);
     } else if (screen == "junk-prep") {
       controller.start_batch_pass(wizard_step::junk);
       kustavi::ModelEvent progress;

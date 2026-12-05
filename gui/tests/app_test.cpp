@@ -8,6 +8,7 @@
 #include "testing/fake_kustavi_client.h"
 
 #include <algorithm>
+#include <format>
 #include <memory>
 #include <string>
 #include <vector>
@@ -688,9 +689,61 @@ TEST_CASE("a duplicate review marks the keeper and a click chooses another", "[a
   h.click(*second);
   CHECK(h.controller.intent().user_keeper_of(0) == "b.jpg");
   CHECK(h.controller.is_marked("a.jpg", deletion_step::similar));
+  // A second click on the keeper unsets it, and the group keeps both.
+  h.refresh();
+  grids = h.find_all<basalt::collection_view>();
+  REQUIRE(grids.size() == 1);
+  auto *const again = dynamic_cast<basalt::image_tile *>(grids.front()->cell(1));
+  REQUIRE(again != nullptr);
+  h.click(*again);
+  h.refresh();
+  CHECK(h.controller.intent().user_keeper_of(0) == "");
+  CHECK_FALSE(h.controller.is_marked("a.jpg", deletion_step::similar));
+  CHECK(h.has_text("Group 1 · 2 photos · keeping all"));
+  h.button("Delete all")->press();
+  h.refresh();
+  CHECK(h.controller.is_marked("a.jpg", deletion_step::similar));
+  CHECK(h.controller.is_marked("b.jpg", deletion_step::similar));
+  h.button("Use suggestion")->press();
+  h.refresh();
+  CHECK_FALSE(h.controller.is_marked("a.jpg", deletion_step::similar));
+  CHECK(h.controller.is_marked("b.jpg", deletion_step::similar));
   h.button("Done")->press();
   h.refresh();
   CHECK(std::holds_alternative<wizard_batch_menu>(h.controller.phase()));
+}
+
+TEST_CASE("a review moves its marked photos to the Trash after asking", "[app][trash]") {
+  harness h;
+  reach_menu_screen(h);
+  h.controller.select_batch("Rome");
+  kustavi::QualityEvent flag;
+  flag.mutable_flag()->set_image_id("a.jpg");
+  flag.mutable_flag()->add_reasons(kustavi::BLURRY);
+  h.client->quality_events = {flag};
+  h.controller.start_batch_pass(wizard_step::quality);
+  h.refresh();
+  auto const label = std::format("Move marked to {}…", trash_name);
+  REQUIRE(h.button(label) != nullptr);
+  h.button(label)->press();
+  h.refresh();
+  REQUIRE(h.shell->trash_dialog() != nullptr);
+  // Cancel moves nothing.
+  h.shell->trash_dialog()->choose(0);
+  h.refresh();
+  CHECK(h.shell->trash_dialog() == nullptr);
+  CHECK_FALSE(h.client->last_trash_request.has_value());
+
+  h.button(label)->press();
+  h.refresh();
+  REQUIRE(h.shell->trash_dialog() != nullptr);
+  h.shell->trash_dialog()->choose(1);
+  h.refresh();
+  REQUIRE(h.client->last_trash_request.has_value());
+  CHECK(h.has_text_containing(std::format("Moved 1 photo")));
+  // Nothing marked is left, so the button goes.
+  CHECK(h.button(label) == nullptr);
+  CHECK(h.controller.image("a.jpg") == nullptr);
 }
 
 TEST_CASE("the junk pass waits on a download screen", "[app][batches]") {

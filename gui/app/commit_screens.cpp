@@ -1,5 +1,6 @@
 #include "app/commit_screens.h"
 
+#include "app/screens.h"
 #include "app/ui_kit.h"
 #include "core/format.h"
 
@@ -208,8 +209,15 @@ auto build_done_screen(wizard_done const &phase) -> std::unique_ptr<basalt::widg
         "{} already in the destination and not copied again.",
         plural(phase.already_present_count, "photo was", "photos were"))));
   }
-  screen->add_child(ui::text("Your original files were not modified. You can safely delete the "
-                             "source folder."));
+  if (phase.trashed_count > 0) {
+    screen->add_child(ui::text(std::format(
+        "{} moved to the {} during review. The other original files were not modified. You "
+        "can safely delete the source folder.",
+        plural(static_cast<std::uint64_t>(phase.trashed_count), "photo was", "photos were"), trash_name)));
+  } else {
+    screen->add_child(ui::text("Your original files were not modified. You can safely delete "
+                               "the source folder."));
+  }
   std::vector<std::string> issues;
   if (phase.skipped_count > 0) {
     issues.push_back(std::format("{} skipped (a different file of the same name already exists).",

@@ -22,6 +22,8 @@ public:
       -> call_result<void> override;
   [[nodiscard]] auto preview_quality_thresholds(PreviewQualityThresholdsRequest request)
       -> call_result<PreviewQualityThresholdsResponse> override;
+  [[nodiscard]] auto trash_images(TrashImagesRequest request)
+      -> call_result<TrashImagesResponse> override;
   [[nodiscard]] auto estimate_commit(CommitRequest request)
       -> call_result<EstimateCommitResponse> override;
 

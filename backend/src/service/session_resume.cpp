@@ -363,6 +363,13 @@ auto engine::get_session_results(const GetSessionResultsRequest *request,
     if (auto edits = store::get_session_value(session_db_, k_trip_edits_key)) {
       response->set_trip_edits(std::move(*edits));
     }
+    if (auto trashed =
+            store::get_session_value(session_db_, store::trashed_count_key)) {
+      unsigned int count = 0;
+      std::from_chars(trashed->data(), trashed->data() + trashed->size(),
+                      count);
+      response->set_trashed_count(count);
+    }
   } catch (const std::exception &e) {
     return {status_code::internal,
             std::string("failed to read session results: ") + e.what()};
@@ -413,7 +420,11 @@ auto engine::save_session_state(const SaveSessionStateRequest *request,
       }
       store::replace_user_decisions(session_db_, rows);
     }
-    if (!request->group_keepers().empty()) {
+    // A request that replaces the decisions carries every keeper choice, so an
+    // empty map clears them. An empty keeper is kept: it means the group has no
+    // keeper.
+    if ((request->has_replace_decisions() && request->replace_decisions()) ||
+        !request->group_keepers().empty()) {
       store::set_session_value(session_db_, k_keepers_key,
                                encode_group_keepers(request->group_keepers()));
     }

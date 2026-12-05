@@ -39,6 +39,8 @@ public:
   [[nodiscard]] auto clustering() const -> std::vector<trip_info> const & { return clustering_; }
   // Forgets every hand edit.
   auto reset_edits() -> void;
+  // Takes photos out of every trip and edit, after they left the folder.
+  auto forget_images(std::unordered_set<std::string> const &image_ids) -> void;
 
   [[nodiscard]] auto organize_into_folders() const -> bool { return organize_into_folders_; }
   auto set_organize_into_folders(bool organize) -> void { organize_into_folders_ = organize; }

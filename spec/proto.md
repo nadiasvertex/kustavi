@@ -96,6 +96,9 @@ service Kustavi {
   // --- pass 6: commit ----------------------------------------------------
   rpc Commit(CommitRequest) returns (stream CommitEvent);
   rpc EstimateCommit(CommitRequest) returns (EstimateCommitResponse);
+
+  // --- trash -------------------------------------------------------------
+  rpc TrashImages(TrashImagesRequest) returns (TrashImagesResponse);
 }
 
 // --- lifecycle ---------------------------------------------------------
@@ -419,7 +422,26 @@ message CommitComplete {
 }
 ```
 
+```proto
+message TrashImagesRequest {
+  repeated string image_ids = 1;
+}
+
+message TrashFailure {
+  string image_id = 1;
+  string message = 2;  // why the photo stayed, or which related file stayed
+}
+
+message TrashImagesResponse {
+  repeated string trashed_ids = 1;   // now in the Trash, no longer in the session
+  repeated TrashFailure failures = 2;
+  uint64 trashed_bytes = 3;          // moved photos and related files
+}
+```
+
 `ImageMeta` also carries `date_source` (field 12) and `gps_source` (field 13).
+`GetSessionResultsResponse.trashed_count` (field 17) counts the photos the
+session moved to the Trash.
 
 ## 5. Method Semantics
 
@@ -659,6 +681,28 @@ Preconditions: active session; no pass running.
   reported per-file in `errors` and do not abort the run.
 - Emits `CommitProgress` per file, then `CommitComplete`.
 - Never modifies, moves, or deletes anything in the session folder.
+
+### TrashImages
+
+Preconditions: active session; no pass running (a pass cannot start while it
+runs).
+
+- The one call that changes the session folder. Each photo moves to the
+  system Trash (`NSFileManager trashItemAtURL` on macOS; the shell's
+  `IFileOperation` with the Recycle Bin on Windows), followed by its related
+  files, the same set that `Commit` copies with it. Other systems report
+  every photo as a failure.
+- Nothing is deleted outright. A volume without a Trash refuses the move and
+  the file stays; on Windows a delete that the shell would not recycle is
+  aborted.
+- A photo whose own file did not move is reported in `failures` and stays in
+  the session. A photo that moved is in `trashed_ids` even when one of its
+  related files stayed; that file is reported in `failures` as
+  `"<file name>: <reason>"`.
+- Moved photos leave the session: their rows, pass results and decisions are
+  removed, so a resume no longer lists them, and their working images are
+  deleted from the cache. The session's `trashed_count` grows by their number.
+- `engine::set_trash_function` replaces the move for tests.
 
 ## 6. Code Generation
 

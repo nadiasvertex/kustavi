@@ -21,9 +21,13 @@ wizard_shell::wizard_shell(basalt::widget_tree &tree, wizard_controller &control
   auto frame = ui::column(0);
   frame->set_cross_alignment(basalt::alignment::stretch);
   frame_ = &host_->set_content(std::move(frame));
+  services_.confirm_trash = [this] { confirm_trash(); };
+  controller_.set_on_trash_done(
+      [this](trash_outcome const &outcome) { show_trash_outcome(outcome); });
 }
 
 wizard_shell::~wizard_shell() {
+  controller_.set_on_trash_done({});
   detail_.reset();
   retired_detail_.reset();
   // The grids refer to widgets in the tree, and their cells refer to the grids.
@@ -350,6 +354,81 @@ auto wizard_shell::open_detail(image_info const &image) -> void {
     detail_overlay_.reset();
     retired_detail_ = std::move(detail_);
   });
+}
+
+auto wizard_shell::confirm_trash() -> void {
+  auto const count = controller_.trashable_ids().size();
+  if (count == 0 || controller_.trash_running() || trash_dialog_) {
+    return;
+  }
+  auto const photos = count == 1 ? std::string{"1 photo"} : std::format("{} photos", count);
+  auto message = std::format(
+      "{} marked in this batch ({}) will move to the {}, with their related files (RAW, Live "
+      "Photo clips and sidecars). They leave this session.\n\nYou can put them back from the "
+      "{}. A drive without one keeps its files where they are.",
+      photos, format_bytes(controller_.trashable_bytes()), trash_name, trash_name);
+  auto dialog = std::make_unique<basalt::dialog>(
+      std::format("Move {} to the {}?", photos, trash_name), std::move(message),
+      std::vector<basalt::dialog_button>{
+          {"Cancel", basalt::button_variant::secondary},
+          {std::format("Move to {}", trash_name), basalt::button_variant::primary}},
+      0);
+  dialog->set_on_choice([this](std::size_t choice) {
+    if (trash_dialog_) {
+      host_->dismiss(*trash_dialog_);
+    }
+    if (choice == 1) {
+      controller_.trash_marked();
+    }
+  });
+  trash_dialog_widget_ = dialog.get();
+  trash_dialog_ = host_->show_dialog(std::move(dialog), [this] {
+    trash_dialog_.reset();
+    trash_dialog_widget_ = nullptr;
+  });
+}
+
+auto wizard_shell::trash_dialog() -> basalt::dialog * {
+  return trash_dialog_ ? trash_dialog_widget_ : nullptr;
+}
+
+auto wizard_shell::show_message_dialog(std::string title, std::string message) -> void {
+  auto dialog = std::make_unique<basalt::dialog>(
+      std::move(title), std::move(message),
+      std::vector<basalt::dialog_button>{{"OK", basalt::button_variant::primary}}, 0);
+  auto id = std::make_shared<std::optional<basalt::widget_id>>();
+  dialog->set_on_choice([this, id](std::size_t) {
+    if (*id) {
+      host_->dismiss(**id);
+    }
+  });
+  *id = host_->show_dialog(std::move(dialog), [id] { id->reset(); });
+}
+
+auto wizard_shell::show_trash_outcome(trash_outcome const &outcome) -> void {
+  if (outcome.error) {
+    show_message_dialog(std::format("Could not move photos to the {}", trash_name),
+                        *outcome.error);
+    return;
+  }
+  auto const moved = outcome.moved == 1 ? std::string{"1 photo"}
+                                        : std::format("{} photos", outcome.moved);
+  if (outcome.failures.empty()) {
+    show_toast(std::format("Moved {} ({}) to the {}", moved, format_bytes(outcome.bytes),
+                           trash_name));
+    return;
+  }
+  // The list stays short enough for the dialog; the rest are counted.
+  constexpr std::size_t shown = 8;
+  std::string details;
+  for (std::size_t i = 0; i < outcome.failures.size() && i < shown; ++i) {
+    details += "\n" + outcome.failures[i];
+  }
+  if (outcome.failures.size() > shown) {
+    details += std::format("\n… and {} more", outcome.failures.size() - shown);
+  }
+  show_message_dialog(std::format("Moved {} to the {}", moved, trash_name),
+                      std::format("Some files stayed where they are:{}", details));
 }
 
 auto wizard_shell::show_toast(std::string const &text) -> void {

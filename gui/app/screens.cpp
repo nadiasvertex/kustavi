@@ -224,6 +224,16 @@ auto build_action_bar(wizard_phase const &phase, wizard_controller &controller,
       return button;
     }
   } add{*bar, controller, services};
+  // The review's way to move its marked photos to the Trash, while there are any.
+  auto const add_trash_button = [](builder &target, wizard_controller &owner,
+                                   shell_services const &shell) {
+    if (owner.trash_running()) {
+      target.add(std::format("Moving to {}…", trash_name), [] {}, button_variant::secondary,
+                 false);
+    } else if (!owner.trashable_ids().empty() && shell.confirm_trash) {
+      target.add(std::format("Move marked to {}…", trash_name), shell.confirm_trash);
+    }
+  };
 
   std::visit(
       [&](auto const &current) {
@@ -259,15 +269,20 @@ auto build_action_bar(wizard_phase const &phase, wizard_controller &controller,
                                 : std::is_same_v<phase_type, wizard_junk_review>
                                     ? deletion_step::junk
                                     : deletion_step::video;
+          auto const busy = controller.trash_running();
           if (current.flagged_count > 0) {
-            add.add("Keep all", [&controller] { controller.keep_all_flagged(step); });
-            add.add("Mark all", [&controller] { controller.mark_all_flagged(step); });
+            add.add("Keep all", [&controller] { controller.keep_all_flagged(step); },
+                    button_variant::secondary, !busy);
+            add.add("Mark all", [&controller] { controller.mark_all_flagged(step); },
+                    button_variant::secondary, !busy);
           }
+          add_trash_button(add, controller, services);
           add.add("Done", [&controller] { controller.close_batch_review(); },
-                  button_variant::primary);
+                  button_variant::primary, !busy);
         } else if constexpr (std::is_same_v<phase_type, wizard_similar_review>) {
+          add_trash_button(add, controller, services);
           add.add("Done", [&controller] { controller.close_batch_review(); },
-                  button_variant::primary);
+                  button_variant::primary, !controller.trash_running());
         } else if constexpr (std::is_same_v<phase_type, wizard_batch_menu>) {
           add.add("Edit trips", [&controller] { controller.reopen_organize(); });
           add.add("Continue", [&controller] { controller.continue_from_batches(); },
